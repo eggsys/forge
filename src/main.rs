@@ -17,6 +17,32 @@ struct ChatRequest {
 #[derive(Deserialize, Debug)]
 struct ChatResponse {
     message: ChatMessage,
+    total_duration: Option<u64>,
+    load_duration: Option<u64>,
+    prompt_eval_count: Option<u64>,
+    eval_count: Option<u64>,
+    eval_duration: Option<u64>,
+}
+
+impl ChatResponse {
+    fn print_usage(&self) {
+        let total_ms = self.total_duration.unwrap_or(0) / 1_000_000;
+        let load_ms = self.load_duration.unwrap_or(0) / 1_000_000;
+        let prompt_tokens = self.prompt_eval_count.unwrap_or(0);
+        let gen_tokens = self.eval_count.unwrap_or(0);
+        let gen_ms = self.eval_duration.unwrap_or(1) / 1_000_000;
+        let tokens_per_sec = if gen_ms > 0 { gen_tokens * 1000 / gen_ms } else { 0 };
+
+        println!(
+            "   📊 Usage — tokens: {}p + {}g = {} | speed: {} t/s | load: {}ms | total: {}ms",
+            prompt_tokens,
+            gen_tokens,
+            prompt_tokens + gen_tokens,
+            tokens_per_sec,
+            load_ms,
+            total_ms,
+        );
+    }
 }
 
 pub struct AgentHarness {
@@ -69,6 +95,7 @@ impl AgentHarness {
         }
 
         let chat_res: ChatResponse = response.json().await?;
+        chat_res.print_usage();
         Ok(chat_res.message.content)
     }
 }
@@ -83,9 +110,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     Do not add text after the tool call block until you receive the output.";
 
-    let mut harness = AgentHarness::new("gemma4:e4b", system_instructions);
+    let mut harness = AgentHarness::new("gemma3:4b", system_instructions);
 
-    println!("=== Local Gemma Harness Booted ===");
+    println!("=== Forge Booted ===");
     println!("Type your objective below (or type 'exit' to quit):\n");
 
     loop {
