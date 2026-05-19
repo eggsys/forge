@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::io::{self, Write};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ChatMessage {
@@ -22,7 +23,7 @@ pub struct AgentHarness {
     model_name: String,
     client: reqwest::Client,
     history: Vec<ChatMessage>,
-    max_turns: usize,
+    pub max_turns: usize,
 }
 
 impl AgentHarness {
@@ -74,15 +75,73 @@ impl AgentHarness {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = AgentHarness::new(
-        "gemma3:4b",
-        "You are a helpful assistant.",
-    );
+    let system_instructions = "\
+    You are an autonomous engineering agent executing tasks locally.
+    If you need to view system architecture details or check local environment context, \
+    output a block formatted EXACTLY like this:
+    [TOOL: RUN_DIAGNOSTICS]
 
-    harness.add_message("user", "Respond with exactly: Rust Engine Connected.");
+    Do not add text after the tool call block until you receive the output.";
 
-    let reply = harness.prompt_model().await?;
-    println!("Model: {}", reply);
+    let mut harness = AgentHarness::new("gemma4:e4b", system_instructions);
+
+    println!("=== Local Gemma Harness Booted ===");
+    println!("Type your objective below (or type 'exit' to quit):\n");
+
+    loop {
+        print!("User ❯ ");
+        io::stdout().flush()?;
+
+        let mut user_input = String::new();
+        io::stdin().read_line(&mut user_input)?;
+        let trimmed_input = user_input.trim();
+
+        if trimmed_input == "exit" {
+            break;
+        }
+        if trimmed_input.is_empty() {
+            continue;
+        }
+
+        harness.add_message("user", trimmed_input);
+
+        let mut turn = 0;
+        while turn < harness.max_turns {
+            println!("   ⚙️  [Turn {}/10] Processing context...", turn + 1);
+
+            let model_output = harness.prompt_model().await?;
+            println!("\nAgent Response:\n{}\n", model_output.trim());
+
+            harness.add_message("assistant", &model_output);
+
+            if model_output.contains("[TOOL: RUN_DIAGNOSTICS]") {
+                println!("   🔧 [Harness Intercepted]: Tool execution request detected.");
+                println!("   ⚡ Executing host machine diagnostics...");
+
+                let os_info = if cfg!(target_os = "macos") {
+                    match std::process::Command::new("sw_vers").output() {
+                        Ok(out) => String::from_utf8_lossy(&out.stdout).to_string(),
+                        Err(_) => "Failed to gather macOS version details.".to_string(),
+                    }
+                } else {
+                    "Non-macOS environment detected.".to_string()
+                };
+
+                let tool_result = format!(
+                    "[TOOL OUTPUT: RUN_DIAGNOSTICS]\nHost Environment Data:\n{}",
+                    os_info.trim()
+                );
+
+                println!("   📥 Feeding execution results back to context...");
+                harness.add_message("user", &tool_result);
+
+                turn += 1;
+                continue;
+            }
+
+            break;
+        }
+    }
 
     Ok(())
 }
