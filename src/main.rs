@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, Debug)]
 struct ChatMessage {
     role: String,
     content: String,
@@ -26,7 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Structure the payload for the Ollama API
     let request_payload = ChatRequest {
-        model: "gemma4:e4b".to_string(),
+        model: "gemma3:4b".to_string(),
         messages: vec![ChatMessage {
             role: "user".to_string(),
             content: "Respond with exactly: Rust Engine Connected.".to_string(),
@@ -45,7 +45,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let chat_res: ChatResponse = response.json().await?;
         println!("\nOllama Response: {}", chat_res.message.content);
     } else {
-        println!("Failed to communicate with Ollama: {:?}", response.status());
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        println!("Failed to communicate with Ollama: {:?}\n{}", status, body);
     }
 
     Ok(())
